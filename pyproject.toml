@@ -1,0 +1,11 @@
+[tool.pytest.ini_options]
+addopts = "--cov=dags --cov-report=term-missing"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["dags"]
+omit = ["dags/__pycache__/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
