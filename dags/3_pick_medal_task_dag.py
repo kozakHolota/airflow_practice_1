@@ -2,10 +2,9 @@ import random
 import time
 
 from airflow import DAG
-from airflow.models import DagRun, TaskInstance
+from airflow.models import TaskInstance
 from airflow.operators.python import BranchPythonOperator, PythonOperator
 from airflow.providers.mysql.operators.mysql import MySqlOperator
-from airflow.utils.state import State
 from airflow.utils.trigger_rule import TriggerRule
 
 from mysql_utils import CONNECTION_NAME, SCHEMA, TABLE_NAME
@@ -27,7 +26,7 @@ def count_conditional(ti: TaskInstance) -> str:
     return "count_gold_medals"
 
 
-def conditional_success(ti: TaskInstance, dag_run: DagRun) -> None:
+def conditional_success(ti: TaskInstance) -> None:
     medal: str = ti.xcom_pull(task_ids="get_medal")
 
     for task_id in ["count_bronze_medals", "count_silver_medals", "count_gold_medals"]:
@@ -36,13 +35,9 @@ def conditional_success(ti: TaskInstance, dag_run: DagRun) -> None:
             print(f"Total {medal} medals in DB: {result}")
             break
 
-    dag_run.set_state(State.SUCCESS)
 
-
-def conditional_delay(dag_run: DagRun) -> None:
-    if dag_run.state == State.SUCCESS:
-        task_delay: int = random.randint(1, 38)
-        time.sleep(task_delay)
+def conditional_delay() -> None:
+    time.sleep(random.randint(28, 38))
 
 
 with DAG(

@@ -61,61 +61,37 @@ class TestConditionalSuccess:
         ti.xcom_pull.side_effect = lambda task_ids=None: count_map.get(task_ids)
         return ti
 
-    def test_sets_dag_run_state_to_success(self, dag3: ModuleType) -> None:
+    def test_logs_count(self, dag3: ModuleType) -> None:
         ti = self._make_ti()
-        dag_run = MagicMock()
 
-        dag3.conditional_success(ti, dag_run)
+        with patch("builtins.print") as mock_print:
+            dag3.conditional_success(ti)
 
-        dag_run.set_state.assert_called_once_with("success")
-
-    def test_always_sets_state_regardless_of_count(self, dag3: ModuleType) -> None:
-        ti = self._make_ti(count_result=[(0,)])
-        dag_run = MagicMock()
-
-        dag3.conditional_success(ti, dag_run)
-
-        dag_run.set_state.assert_called_once()
+        mock_print.assert_called_once()
+        assert "Gold" in mock_print.call_args[0][0]
 
     @pytest.mark.parametrize("medal", ["Bronze", "Silver", "Gold"])
     def test_finds_result_for_each_medal(self, dag3: ModuleType, medal: str) -> None:
         ti = self._make_ti(medal=medal, count_result=[(5,)])
-        dag_run = MagicMock()
 
-        dag3.conditional_success(ti, dag_run)
+        with patch("builtins.print") as mock_print:
+            dag3.conditional_success(ti)
 
-        dag_run.set_state.assert_called_once_with("success")
+        mock_print.assert_called_once()
 
 
 class TestConditionalDelay:
-    def test_sleeps_when_state_is_success(self, dag3: ModuleType) -> None:
-        dag_run = MagicMock()
-        dag_run.state = "success"
+    def test_always_sleeps(self, dag3: ModuleType) -> None:
+        with patch("time.sleep") as mock_sleep, patch("random.randint", return_value=30):
+            dag3.conditional_delay()
 
-        with patch("time.sleep") as mock_sleep, patch("random.randint", return_value=15):
-            dag3.conditional_delay(dag_run)
-
-        mock_sleep.assert_called_once_with(15)
-
-    def test_does_not_sleep_when_state_is_not_success(self, dag3: ModuleType) -> None:
-        dag_run = MagicMock()
-        dag_run.state = "running"
-
-        with patch("time.sleep") as mock_sleep:
-            dag3.conditional_delay(dag_run)
-
-        mock_sleep.assert_not_called()
+        mock_sleep.assert_called_once_with(30)
 
     def test_delay_is_within_bounds(self, dag3: ModuleType) -> None:
-        dag_run = MagicMock()
-        dag_run.state = "success"
         observed: list[int] = []
 
-        def capture_sleep(seconds: int) -> None:
-            observed.append(seconds)
-
-        with patch("time.sleep", side_effect=capture_sleep):
+        with patch("time.sleep", side_effect=observed.append):
             for _ in range(50):
-                dag3.conditional_delay(dag_run)
+                dag3.conditional_delay()
 
-        assert all(1 <= s <= 38 for s in observed)
+        assert all(28 <= s <= 38 for s in observed)

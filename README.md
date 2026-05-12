@@ -15,7 +15,7 @@ dags/
 └── util.py                        # DEFAULT_ARGS, enum Medal (Bronze/Silver/Gold)
 docker/
 ├── docker-compose.yaml            # PostgreSQL + MySQL + Airflow (LocalExecutor)
-├── Dockerfile                     # airflow:2.9.3 з MySQL-провайдерами
+├── Dockerfile                     # multi-stage: unit tests → production image
 ├── .env                           # паролі та UID
 ├── mysql/init.sql                 # GRANT для olympic_user
 └── scripts/
@@ -45,9 +45,11 @@ cd docker
 docker compose up --build -d
 ```
 
-Перший запуск займає ~5 хвилин (завантаження образів + збірка). `airflow-init`
-автоматично виконає міграцію БД, створить адміністратора та зареєструє
-з'єднання `mysql_db_pmryhlot → mysql:3306`.
+Перший запуск займає ~5 хвилин (завантаження образів + збірка). Під час білду
+автоматично запускається повний `pytest`-набір — якщо хоч один тест падає, образ
+не збирається і контейнери не стартують. `airflow-init` після успішного білду
+виконає міграцію БД, створить адміністратора та зареєструє з'єднання
+`mysql_db_pmryhlot → mysql:3306`.
 
 ### Запуск усіх DAG-ів
 
@@ -130,8 +132,8 @@ get_medal ─▶ branch_medal_count ─┬─▶ count_bronze_medals ─┐
 | `get_medal`           | `PythonOperator`        | повертає випадкову медаль                                                            |
 | `branch_medal_count`  | `BranchPythonOperator`  | за значенням з XCom обирає одну з трьох гілок `count_*_medals`                        |
 | `count_bronze/silver/gold_medals` | `MySqlOperator` | `SELECT COUNT(*) ... WHERE medal_type = %s`, штовхає результат у XCom                |
-| `conditional_success` | `PythonOperator`        | логує підрахунок переможної гілки, виставляє стан DagRun у `SUCCESS` (trigger rule `none_failed_min_one_success`) |
-| `conditional_delay`   | `PythonOperator`        | якщо DagRun у `SUCCESS` — спить рандомний час (1–38 с)                                |
+| `conditional_success` | `PythonOperator`        | логує підрахунок переможної гілки (trigger rule `none_failed_min_one_success`) |
+| `conditional_delay`   | `PythonOperator`        | спить випадковий час 28–38 с                                                   |
 
 ### 4. `check_for_correctness_dag` — `4_check_for_correctness_dag.py`
 
@@ -140,6 +142,22 @@ get_medal ─▶ branch_medal_count ─┬─▶ count_bronze_medals ─┐
 | Task              | Оператор    | Що робить                                                                              |
 |-------------------|-------------|----------------------------------------------------------------------------------------|
 | `check_freshness` | `SqlSensor` | поукає кожні 5 с (timeout 60 с): чи є рядок із `updated_at` за останні 30 секунд       |
+
+## Скріншоти
+
+### Падіння сенсора при затримці > 30 секунд
+
+![check_for_correctness_dag failures](screenshots/check_for_correctness_with_sensor.png)
+
+Веб-інтерфейс Airflow показує статистику `check_for_correctness_dag`: **18 успішних** і **7 невдалих** запусків.
+Сенсор падає тоді, коли перед ним виконується `pick_medal_task_dag` із затримкою `conditional_delay` (28–38 с) — за цей час поле `updated_at` в таблиці стає старішим за 30 с, і `SqlSensor` вичерпує свій 60-секундний timeout.
+
+### Записи в таблиці чемпіонів
+
+![medals_records](screenshots/medals_records.png)
+
+Результат запиту `SELECT medal_type, count, champion_name, sport FROM olympics_games_attic` у MySQL Workbench.
+Видно накопичені upsert-записи після кількох запусків пайплайну: чемпіони (Sosios, Phoebos, Patroclos, Achilles) з дисциплінами (Javelin Throw, Discus Throw, Long Jump) та лічильниками медалей.
 
 ## Залежності
 
