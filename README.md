@@ -13,16 +13,77 @@ dags/
 ├── 4_check_for_correctness_dag.py # сенсор свіжості даних (SqlSensor)
 ├── mysql_utils.py                 # CONNECTION_NAME / SCHEMA / TABLE_NAME
 └── util.py                        # DEFAULT_ARGS, enum Medal (Bronze/Silver/Gold)
-tests/                              # pytest-набір (DAG-структура + callable-логіка)
+docker/
+├── docker-compose.yaml            # PostgreSQL + MySQL + Airflow (LocalExecutor)
+├── Dockerfile                     # airflow:2.9.3 з MySQL-провайдерами
+├── .env                           # паролі та UID
+├── mysql/init.sql                 # GRANT для olympic_user
+└── scripts/
+    ├── airflow-init.sh            # db migrate + create user + register connection
+    └── run_dags.sh                # запускає всі 4 DAG-и по черзі
+tests/                             # pytest-набір (DAG-структура + callable-логіка)
 ```
 
 Спільні константи:
 
 | Назва             | Значення                |
 |-------------------|-------------------------|
-| `CONNECTION_NAME` | `goit_mysql_db`         |
+| `CONNECTION_NAME` | `mysql_db_pmryhlot`     |
 | `SCHEMA`          | `olympic_dataset`       |
 | `TABLE_NAME`      | `olympics_games_attic`  |
+
+## Запуск через Docker
+
+### Вимоги
+
+- Docker Desktop (або Docker Engine + Compose v2)
+
+### Старт
+
+```bash
+cd docker
+docker compose up --build -d
+```
+
+Перший запуск займає ~5 хвилин (завантаження образів + збірка). `airflow-init`
+автоматично виконає міграцію БД, створить адміністратора та зареєструє
+з'єднання `mysql_db_pmryhlot → mysql:3306`.
+
+### Запуск усіх DAG-ів
+
+```bash
+docker compose exec airflow-scheduler bash /opt/airflow/scripts/run_dags.sh
+```
+
+Скрипт запускає DAG-и у правильному порядку та чекає завершення кожного:
+
+1. `working_with_mysql_db` — створює схему й таблицю
+2. `pick_medal_dag` — вставляє/оновлює запис про медаль
+3. `check_for_correctness_dag` — перевіряє свіжість даних (запускається одразу після попереднього, поки рядок не старіший за 30 с)
+4. `pick_medal_task_dag` — гілкується за типом медалі та підраховує
+
+### Веб-інтерфейс
+
+`http://localhost:8080` — логін: `airflow`, пароль: `airflow`
+
+Логи кожного таска: DAGs → назва DAG → запуск → клік на таск → вкладка **Log**.
+
+### Зупинка
+
+```bash
+# зупинити контейнери (volumes зберігаються)
+docker compose down
+
+# повний скид разом з даними
+docker compose down -v
+```
+
+### Порти
+
+| Сервіс   | Хост          | Призначення              |
+|----------|---------------|--------------------------|
+| Airflow  | localhost:8080 | веб-інтерфейс            |
+| MySQL    | localhost:3307 | прямий доступ до даних   |
 
 ## DAG-и
 
@@ -87,8 +148,6 @@ get_medal ─▶ branch_medal_count ─┬─▶ count_bronze_medals ─┐
 - `apache-airflow-providers-common-sql==1.14.2`
 
 Точні версії — у `requirements.txt`. Dev-залежності (`pytest`, `pytest-cov`) — у `requirements-dev.txt`.
-
-Connection `goit_mysql_db` потрібно створити в Airflow UI або через CLI (`Conn Id`: `goit_mysql_db`, тип `MySQL`).
 
 ## Тести
 
